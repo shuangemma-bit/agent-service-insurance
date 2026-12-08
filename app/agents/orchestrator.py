@@ -18,7 +18,7 @@ def route_node(state:InsuranceAgentState)->Command[Intent]:
     previous_ai_message = find_previous_ai_message(messages)
 
     context= f"上一轮工作流:{previous_workflow}\n 上一轮ai回复信息：{previous_ai_message}"
-    result = router.route(messages[-1],context)
+    result = router.route(messages[-1].text,context)
 
     return Command(
         update={"active_workflow": result.intent,
