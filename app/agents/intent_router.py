@@ -1,9 +1,12 @@
+import re
+from unittest import result
+
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
-
 from .schemas import RouteResult
 from dotenv import load_dotenv
 import os
+from typing import Literal
 
 load_dotenv()
 SYSTEM_PROMPT ="""
@@ -28,10 +31,83 @@ class IntentRouter:
         self.route_model = model.with_structured_output(RouteResult)
 
     def route(self, query:str, context: str)->RouteResult:
+        try:
+            # 寒暄识别（基于规则，正则表达式）
+            intent = match_social_intent(query)
+            # 如果识别出是寒暄就直接回复寒暄，否则继续识别意图
+            if intent:
+                return response_by_social_intent(intent)
 
-        return self.route_model.invoke(
-                    SystemMessage(content=SYSTEM_PROMPT),
-                    HumanMessage(content=f"用户问题：{query}\n 历史上下文：{context}\n")
-                )
+            # 基于模型意图识别
+            result = self.route_model.invoke(
+                SystemMessage(content=SYSTEM_PROMPT),
+                HumanMessage(content=f"用户问题：{query}\n 历史上下文：{context}\n")
+            )
+            
+            return result
+
+        except Exception:
+            #兜底方案，意图识别失败了
+            result =  RouteResult(intent="fallback",reason="意图识别出新异常")
+            return result
+
+
+SocialIntent = Literal["greeting", "thanks", "goodbye"]
+
+SOCIAL_PATTERNS = {
+    "greeting": (
+        r"(你|您)?好(呀|啊|哦)?",
+        r"嗨",
+        r"哈喽",
+        r"hello",
+        r"hi",
+        r"在吗",
+    ),
+
+    "thanks": (
+        r"谢谢(你|您)?",
+        r"多谢(你|您)?",
+        r"感谢(你|您)?",
+        r"辛苦了",
+    ),
+
+    "goodbye": (
+        r"再见",
+        r"拜拜",
+        r"先这样",
+        r"没事了",
+    ),
+}
+
+SOCIAL_RESPONSES = {
+    "greeting": "您好，我是您的保险顾问，可以帮您咨询产品、推荐方案或办理理赔。",
+    "thanks": "不客气，后续有保险问题可以随时问我。",
+    "goodbye": "好的，后续需要帮助时随时联系我。"
+}
+
+def normalize_message(message: str) -> str:
+    """格式化消息，去掉无效字符"""
+    return re.sub(r"[\s,。!?、,.!?~]", "", message).lower()
+
+def match_social_intent(message: str) -> SocialIntent | None:
+    """基于规则匹配的路由"""
+
+    normalized = normalize_message(message)
+
+    for intent, patterns in SOCIAL_PATTERNS.items():
+        if any(
+            re.fullmatch(pattern, normalized)
+            for pattern in patterns
+        ):
+            return intent
+
+    return None
+
+def response_by_social_intent(intent: SocialIntent):
+    """根据规则识别出的意图返回固定回复"""
+
+    return SOCIAL_RESPONSES.get(intent)
+
+
 
 router = IntentRouter()

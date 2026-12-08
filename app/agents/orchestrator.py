@@ -20,6 +20,18 @@ def route_node(state:InsuranceAgentState)->Command[Intent]:
     context= f"上一轮工作流:{previous_workflow}\n 上一轮ai回复信息：{previous_ai_message}"
     result = router.route(messages[-1].text,context)
 
+    #如果识别出是寒暄，直接固定回复结果
+    if isinstance(result,str):
+
+        return Command(
+            update={
+                "active_workflow": "chitchat",
+                "previous_workflow": previous_workflow,
+                "messages":[AIMessage(content=result)]
+            },
+            goto= END
+        )
+
     return Command(
         update={"active_workflow": result.intent,
                 "previous_workflow":previous_workflow},
