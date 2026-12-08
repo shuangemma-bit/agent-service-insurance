@@ -1,21 +1,42 @@
-from langchain_core.messages import AIMessage
+from langchain_core import messages
+from langchain_core.messages import AIMessage, BaseMessage
 from langgraph.graph import StateGraph, START,END
 from langgraph.types import Command
-from .schemas import InsuranceAgentState,Intent
+from zmq.backend.cffi import context
 
+from .schemas import InsuranceAgentState,Intent
+from .intent_router import router
 
 #1.定义节点
 #1.1意图识别节点
 def route_node(state:InsuranceAgentState)->Command[Intent]:
     #双一轮的路由结果
-    previous_workflow = state["active_workflow"]
-    active_workflow = "chitchat"
+    previous_workflow = state.get("active_workflow","")
+
+    messages = state["messages"]
+
+    previous_ai_message = find_previous_ai_message(messages)
+
+    context= f"上一轮工作流:{previous_workflow}\n 上一轮ai回复信息：{previous_ai_message}"
+    result = router.route(messages[-1],context)
 
     return Command(
-        update={"active_workflow": active_workflow,
+        update={"active_workflow": result.intent,
                 "previous_workflow":previous_workflow},
-        goto= active_workflow
+        goto= result.intent
     )
+
+def find_previous_ai_message(messages: list[BaseMessage])->str:
+    """查找本轮用户消息之前最近一条可展示ai回复"""
+    for message in reversed[BaseMessage](messages[:-1]):
+        if not isinstance(message,AIMessage):
+            continue
+        if message.tool_calls:
+            continue
+        if message.text:
+            return message.text
+
+    return ""
 
 #1.2保险方案推荐咨询节点
 def recommendation_node(state:InsuranceAgentState):
